@@ -255,6 +255,12 @@ export class BaileysStartupService extends ChannelStartupService {
   private presenceIntervalId: ReturnType<typeof setInterval> | null = null;
   private presenceDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
+  // Snapshot da identidade anunciada ao WhatsApp Web (definido em createClient),
+  // reusado no log de diagnóstico do pareamento (geração de QR e falha de conexão).
+  private waWebVersion: string | null = null;
+  private waWebVersionSource: string | null = null;
+  private announcedBrowser: string | null = null;
+
   // Cache TTL constants (in seconds)
   private readonly MESSAGE_CACHE_TTL_SECONDS = 5 * 60; // 5 minutes - avoid duplicate message processing
   private readonly UPDATE_CACHE_TTL_SECONDS = 30 * 60; // 30 minutes - avoid duplicate status updates
@@ -367,6 +373,19 @@ export class BaileysStartupService extends ChannelStartupService {
 
       this.instance.qrcode.count++;
 
+      // eslint-disable-next-line no-console -- diagnóstico de pareamento sempre visível (independe de LOG_LEVEL).
+      console.log(
+        `[whatsapp_pairing_qr_generated] ${JSON.stringify({
+          instance: this.instance.name,
+          instanceId: this.instanceId,
+          qrcodeCount: this.instance.qrcode.count,
+          pairingMode: this.phoneNumber ? 'pairing_code' : 'qr',
+          announcedBrowser: this.announcedBrowser,
+          waWebVersion: this.waWebVersion,
+          waWebVersionSource: this.waWebVersionSource,
+        })}`,
+      );
+
       const color = this.configService.get<QrCode>('QRCODE').COLOR;
 
       const optsQrcode: QRCodeToDataURLOptions = {
@@ -432,6 +451,22 @@ export class BaileysStartupService extends ChannelStartupService {
       const statusCode = (lastDisconnect?.error as Boom)?.output?.statusCode;
       const codesToNotReconnect = [DisconnectReason.loggedOut, DisconnectReason.forbidden, 402, 406];
       const shouldReconnect = !codesToNotReconnect.includes(statusCode);
+
+      // eslint-disable-next-line no-console -- diagnóstico de pareamento sempre visível (independe de LOG_LEVEL).
+      console.log(
+        `[whatsapp_pairing_connection_close] ${JSON.stringify({
+          instance: this.instance.name,
+          instanceId: this.instanceId,
+          statusCode: statusCode ?? null,
+          disconnectReason: (statusCode != null && DisconnectReason[statusCode]) || 'unknown',
+          shouldReconnect,
+          qrcodeCount: this.instance.qrcode?.count ?? 0,
+          pairingMode: this.phoneNumber ? 'pairing_code' : 'qr',
+          announcedBrowser: this.announcedBrowser,
+          waWebVersion: this.waWebVersion,
+          waWebVersionSource: this.waWebVersionSource,
+        })}`,
+      );
       if (shouldReconnect) {
         await this.connectToWhatsapp(this.phoneNumber);
       } else {
@@ -697,7 +732,13 @@ export class BaileysStartupService extends ChannelStartupService {
       versionSource = baileysVersion.isLatest ? 'web.whatsapp.com' : 'baileys-fallback';
     }
 
-    console.log(`Baileys version: ${version.join('.')} (source: ${versionSource})`);
+    // Guardado para o log de diagnóstico do pareamento (QR gerado / falha de conexão).
+    this.waWebVersion = version.join('.');
+    this.waWebVersionSource = versionSource;
+    this.announcedBrowser = browser.join(', ');
+
+    // eslint-disable-next-line no-console -- diagnóstico de pareamento sempre visível (independe de LOG_LEVEL).
+    console.log(`Baileys version: ${this.waWebVersion} (source: ${versionSource})`);
 
     this.logger.info(`Group Ignore: ${this.localSettings.groupsIgnore}`);
 
