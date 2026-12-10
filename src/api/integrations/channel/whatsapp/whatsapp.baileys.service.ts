@@ -1,5 +1,10 @@
 import { getCollectionsDto } from '@api/dto/business.dto';
 import { resolveBaileysBrowserForConnection } from './whatsapp-baileys-browser.helper';
+import {
+  isPairingRateLimitError,
+  PAIRING_CODE_MAX_ATTEMPTS,
+  shouldRequestPairingCode,
+} from './whatsapp-baileys-pairing-policy.helper';
 import { OfferCallDto } from '@api/dto/call.dto';
 import {
   ArchiveChatDto,
@@ -372,6 +377,27 @@ export class BaileysStartupService extends ChannelStartupService {
         return this.eventEmitter.emit('no.connection', this.instance.name);
       }
 
+      if (this.phoneNumber && !shouldRequestPairingCode(this.instance.qrcode.count + 1)) {
+        // eslint-disable-next-line no-console -- diagnóstico de pareamento sempre visível (independe de LOG_LEVEL).
+        console.warn(
+          `[whatsapp_pairing_limit_reached] ${JSON.stringify({
+            instance: this.instance.name,
+            instanceId: this.instanceId,
+            qrcodeCount: this.instance.qrcode.count,
+            maxAttempts: PAIRING_CODE_MAX_ATTEMPTS,
+          })}`,
+        );
+
+        this.sendDataWebhook(Events.QRCODE_UPDATED, {
+          message: 'Pairing code limit reached, please login again',
+          statusCode: DisconnectReason.badSession,
+        });
+
+        this.endSession = true;
+
+        return this.eventEmitter.emit('no.connection', this.instance.name);
+      }
+
       this.instance.qrcode.count++;
 
       // eslint-disable-next-line no-console -- diagnóstico de pareamento sempre visível (independe de LOG_LEVEL).
@@ -413,6 +439,29 @@ export class BaileysStartupService extends ChannelStartupService {
             })}`,
           );
         } catch (error) {
+          if (isPairingRateLimitError(error)) {
+            this.instance.qrcode.pairingCode = null;
+            (this.instance.qrcode as { rateLimited?: boolean }).rateLimited = true;
+            this.endSession = true;
+            // eslint-disable-next-line no-console -- diagnóstico de pareamento sempre visível (independe de LOG_LEVEL).
+            console.warn(
+              `[whatsapp_pairing_rate_limited] ${JSON.stringify({
+                instance: this.instance.name,
+                instanceId: this.instanceId,
+                qrcodeCount: this.instance.qrcode.count,
+                phoneDigitsLen,
+                announcedBrowser: this.announcedBrowser,
+                statusCode: 429,
+              })}`,
+            );
+            this.sendDataWebhook(Events.QRCODE_UPDATED, {
+              message: 'PAIRING_RATE_LIMITED',
+              statusCode: 429,
+            });
+            this.eventEmitter.emit('no.connection', this.instance.name);
+            return;
+          }
+
           // eslint-disable-next-line no-console -- diagnóstico de pareamento sempre visível (independe de LOG_LEVEL).
           console.error(
             `[whatsapp_pairing_code_failed] ${JSON.stringify({
