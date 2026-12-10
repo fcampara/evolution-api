@@ -44,6 +44,8 @@ export declare namespace wa {
     pairingCode?: string;
     base64?: string;
     code?: string;
+    /** Definido quando o WhatsApp responde 429 `rate-overlimit` ao pedir código de pareamento. */
+    rateLimited?: boolean;
   };
 
   export type Instance = {

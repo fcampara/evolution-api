@@ -4,6 +4,7 @@ import {
   isPairingRateLimitError,
   PAIRING_CODE_MAX_ATTEMPTS,
   shouldRequestPairingCode,
+  toQrCodeSnapshot,
 } from './whatsapp-baileys-pairing-policy.helper';
 import { OfferCallDto } from '@api/dto/call.dto';
 import {
@@ -339,12 +340,7 @@ export class BaileysStartupService extends ChannelStartupService {
   }
 
   public get qrCode(): wa.QrCode {
-    return {
-      pairingCode: this.instance.qrcode?.pairingCode,
-      code: this.instance.qrcode?.code,
-      base64: this.instance.qrcode?.base64,
-      count: this.instance.qrcode?.count,
-    };
+    return toQrCodeSnapshot(this.instance.qrcode ?? {});
   }
 
   private async connectionUpdate({ qr, connection, lastDisconnect }: Partial<ConnectionState>) {
@@ -441,7 +437,7 @@ export class BaileysStartupService extends ChannelStartupService {
         } catch (error) {
           if (isPairingRateLimitError(error)) {
             this.instance.qrcode.pairingCode = null;
-            (this.instance.qrcode as { rateLimited?: boolean }).rateLimited = true;
+            this.instance.qrcode.rateLimited = true;
             this.endSession = true;
             // eslint-disable-next-line no-console -- diagnóstico de pareamento sempre visível (independe de LOG_LEVEL).
             console.warn(
