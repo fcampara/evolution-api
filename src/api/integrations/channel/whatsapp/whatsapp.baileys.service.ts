@@ -1,4 +1,5 @@
 import { getCollectionsDto } from '@api/dto/business.dto';
+import { resolveBaileysBrowserForConnection } from './whatsapp-baileys-browser.helper';
 import { OfferCallDto } from '@api/dto/call.dto';
 import {
   ArchiveChatDto,
@@ -397,7 +398,34 @@ export class BaileysStartupService extends ChannelStartupService {
 
       if (this.phoneNumber) {
         await delay(1000);
-        this.instance.qrcode.pairingCode = await this.client.requestPairingCode(this.phoneNumber);
+        const phoneDigitsLen = this.phoneNumber.replace(/\D/g, '').length;
+        try {
+          this.instance.qrcode.pairingCode = await this.client.requestPairingCode(this.phoneNumber);
+          // eslint-disable-next-line no-console -- diagnóstico de pareamento sempre visível (independe de LOG_LEVEL).
+          console.log(
+            `[whatsapp_pairing_code_requested] ${JSON.stringify({
+              instance: this.instance.name,
+              instanceId: this.instanceId,
+              qrcodeCount: this.instance.qrcode.count,
+              phoneDigitsLen,
+              announcedBrowser: this.announcedBrowser,
+              hasCode: Boolean(this.instance.qrcode.pairingCode),
+            })}`,
+          );
+        } catch (error) {
+          // eslint-disable-next-line no-console -- diagnóstico de pareamento sempre visível (independe de LOG_LEVEL).
+          console.error(
+            `[whatsapp_pairing_code_failed] ${JSON.stringify({
+              instance: this.instance.name,
+              instanceId: this.instanceId,
+              qrcodeCount: this.instance.qrcode.count,
+              phoneDigitsLen,
+              announcedBrowser: this.announcedBrowser,
+              error: error instanceof Error ? error.message : String(error),
+            })}`,
+          );
+          throw error;
+        }
       } else {
         this.instance.qrcode.pairingCode = null;
       }
@@ -505,6 +533,17 @@ export class BaileysStartupService extends ChannelStartupService {
     }
 
     if (connection === 'open') {
+      // eslint-disable-next-line no-console -- diagnóstico de pareamento sempre visível (independe de LOG_LEVEL).
+      console.log(
+        `[whatsapp_pairing_connection_open] ${JSON.stringify({
+          instance: this.instance.name,
+          instanceId: this.instanceId,
+          pairingMode: this.phoneNumber ? 'pairing_code' : 'qr',
+          announcedBrowser: this.announcedBrowser,
+          waWebVersion: this.waWebVersion,
+          waWebVersionSource: this.waWebVersionSource,
+        })}`,
+      );
       this.instance.wuid = this.client.user.id.replace(/:\d+/, '');
       try {
         const profilePic = await this.profilePicture(this.instance.wuid);
@@ -707,14 +746,20 @@ export class BaileysStartupService extends ChannelStartupService {
     this.instance.authState = await this.defineAuthState();
 
     const session = this.configService.get<ConfigSessionPhone>('CONFIG_SESSION_PHONE');
+    const isPairingCode = Boolean(number || this.phoneNumber);
 
-    const browser: WABrowserDescription = [session.CLIENT, session.NAME, release()];
+    const browser: WABrowserDescription = resolveBaileysBrowserForConnection({
+      client: session.CLIENT,
+      name: session.NAME,
+      releaseVersion: release(),
+      isPairingCode,
+    });
     const browserOptions = { browser };
 
-    if (number || this.phoneNumber) {
-      this.phoneNumber = number;
+    if (isPairingCode) {
+      this.phoneNumber = number ?? this.phoneNumber;
 
-      this.logger.info(`Phone number: ${number}`);
+      this.logger.info(`Phone number length: ${this.phoneNumber?.replace(/\D/g, '').length ?? 0}`);
     }
 
     this.logger.info(`Browser: ${browser}`);
